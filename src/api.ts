@@ -297,7 +297,7 @@ export async function getPlannerGuestStats(weddingId:string){
   const {data,error}=await supabase.rpc('get_planner_guest_stats',{p_wedding_id:weddingId}); if(error)throw error; return data?.[0]??{total:0,accepted:0,declined:0,pending:0,maybe:0,seated:0,unseated:0};
 }
 export async function getManagedGuests(weddingId:string){
-  const {data,error}=await supabase.from('guests').select('id,name,side,group_name,entry_group,table_id,active,email,phone,rsvp_status,invitation_sent_at,rsvp_at,dietary_notes,guest_notes,seat_locked,seating_notes').eq('wedding_id',weddingId).eq('active',true).order('name');
+  const {data,error}=await supabase.from('guests').select('id,name,side,group_name,entry_group,table_id,active,email,phone,rsvp_status,invitation_sent_at,rsvp_at,dietary_notes,guest_notes,seat_locked,seating_notes,pax_type').eq('wedding_id',weddingId).eq('active',true).order('name');
   if(error)throw error; return data??[];
 }
 export async function updateManagedGuest(id:number,patch:any){const {error}=await supabase.from('guests').update(patch).eq('id',id);if(error)throw error;}
@@ -527,4 +527,13 @@ export async function setGuestInternalGroupMembership(weddingId:string,guestId:n
     const {error}=await supabase.from('guest_internal_group_members').delete().eq('guest_id',guestId).eq('group_id',groupId);
     if(error)throw error;
   }
+}
+
+/** Um convidado só pode ter um convite: grava o novo e só depois retira os anteriores. */
+export async function setGuestInvite(weddingId:string,guestId:number,inviteId:string|null,allInviteIds:string[]){
+  if(inviteId)await setGuestInternalGroupMembership(weddingId,guestId,inviteId,true);
+  const others=allInviteIds.filter(id=>id!==inviteId);
+  if(!others.length)return;
+  const {error}=await supabase.from('guest_internal_group_members').delete().eq('wedding_id',weddingId).eq('guest_id',guestId).in('group_id',others);
+  if(error)throw error;
 }

@@ -5,9 +5,11 @@ import {
   createPlannerScheduleItem, getManagedGuests, getManagedTables, getPlannerDecisions, getPlannerDocuments, getPlannerGuestStats,
   getPlannerDocumentUrl, getPlannerMeetings, getPlannerPayments, getPlannerSchedule, getTableSuggestions, updateManagedGuest, updatePlannerDecision,
   updatePlannerDocument, updatePlannerMeeting, updatePlannerPayment, updatePlannerScheduleItem, uploadPlannerDocumentFile,
-  seedGuestInternalGroups, getGuestInternalGroups, getGuestInternalGroupMembers, createGuestInternalGroup, updateGuestInternalGroup, setGuestInternalGroupMembership,
+  seedGuestInternalGroups, getGuestInternalGroups, getGuestInternalGroupMembers, createGuestInternalGroup, updateGuestInternalGroup, setGuestInternalGroupMembership, setGuestInvite,
   type PlannerDecision, type PlannerDocument, type PlannerMeeting, type PlannerPayment, type PlannerScheduleItem, type GuestInternalGroup, type GuestInternalGroupMember
 } from '../api';
+import InvitePanel from './InvitePanel';
+import { findInviteRoot } from '../lib/invites';
 
 type Mode='planning'|'guests'|'tables';
 type Props={weddingId:string;mode:Mode};
@@ -65,6 +67,8 @@ export default function PlannerSuite({weddingId,mode}:Props){
   useEffect(()=>{void load()},[weddingId]);
 
   const filteredGuests=useMemo(()=>guests.filter(g=>g.name.toLowerCase().includes(query.toLowerCase())||(g.group_name||'').toLowerCase().includes(query.toLowerCase())),[guests,query]);
+  const inviteRootId=findInviteRoot(internalGroups)?.id??null;
+  const inviteIds=inviteRootId?internalGroups.filter(g=>g.parent_id===inviteRootId).map(g=>g.id):[];
   const byDomain=(d:PlannerScheduleItem['domain'])=>schedule.filter(x=>x.domain===d);
   const pendingPayments=payments.filter(p=>p.status==='pending');
   const openDecisions=decisions.filter(d=>d.status==='open');
@@ -84,6 +88,7 @@ export default function PlannerSuite({weddingId,mode}:Props){
       <div><span>Total</span><strong>{stats.total}</strong></div><div><span>Confirmados</span><strong>{stats.accepted}</strong></div>
       <div><span>Pendentes</span><strong>{stats.pending}</strong></div><div><span>Recusados</span><strong>{stats.declined}</strong></div>
     </div>
+    <InvitePanel guests={guests} groups={internalGroups} members={groupMembers}/>
     <div className="guest-classification-toolbar">
       <div><Tags size={16}/><div><strong>Classificação interna</strong><small>Privada. Serve para organização e sugestões de mesas; nunca aparece aos convidados.</small></div></div>
       <button onClick={()=>setManageGroups(v=>!v)}>{manageGroups?'Fechar':'Gerir classificações'} {manageGroups?<ChevronUp size={14}/>:<ChevronDown size={14}/>}</button>
@@ -127,10 +132,13 @@ export default function PlannerSuite({weddingId,mode}:Props){
           <button className="guest-archive" title="Remover convidado" onClick={async()=>{if(!confirm('Remover '+g.name+' da lista?'))return;await archiveManagedGuest(g.id);await refreshGuests()}}>Remover</button>
         </div>
         {classifyingGuest===g.id&&<div className="guest-classification-picker">
-          <div><strong>Classificação interna de {g.name}</strong><small>Podes escolher vários grupos.</small></div>
+          <div><strong>Classificação interna de {g.name}</strong><small>Um só convite por pessoa. Nos outros grupos podes escolher vários.</small></div>
+          <section><span>Categoria</span><div><select aria-label={'Categoria de '+g.name} value={g.pax_type||''} onChange={async e=>{try{await updateManagedGuest(g.id,{pax_type:e.target.value||null});await refreshGuests()}catch(err:any){setMessage(err.message||'Não foi possível guardar a categoria.')}}}>
+            <option value="">Por definir</option><option value="adult">Adulto</option><option value="child">Criança</option><option value="baby">Bebé</option><option value="staff">Staff</option>
+          </select></div></section>
           {internalGroups.filter(parent=>!parent.parent_id).map(parent=><section key={parent.id}><span>{parent.name}</span><div>{internalGroups.filter(child=>child.parent_id===parent.id).map(child=>{
             const checked=assignedIds.includes(child.id);
-            return <label key={child.id} className={checked?'checked':''}><input type="checkbox" checked={checked} onChange={async e=>{await setGuestInternalGroupMembership(weddingId,g.id,child.id,e.target.checked);await refreshGroups()}}/><span>{child.name}</span></label>
+            return <label key={child.id} className={checked?'checked':''}><input type="checkbox" checked={checked} onChange={async e=>{const on=e.target.checked;try{if(parent.id===inviteRootId)await setGuestInvite(weddingId,g.id,on?child.id:null,inviteIds);else await setGuestInternalGroupMembership(weddingId,g.id,child.id,on)}catch(err:any){setMessage(err.message||'Não foi possível guardar a classificação.')}await refreshGroups()}}/><span>{child.name}</span></label>
           })}</div></section>)}
           <button onClick={()=>setManageGroups(true)}>+ Gerir classificações</button>
         </div>}
