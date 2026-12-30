@@ -4,7 +4,8 @@ import type { GuestInternalGroup, GuestInternalGroupMember } from '../api';
 export const INVITE_ROOT_NAME='Convites';
 
 export type PaxType='adult'|'child'|'baby'|'staff';
-export type InviteGuest={id:number;name:string;pax_type:PaxType|null};
+export type InviteGuest={id:number;name:string;pax_type:PaxType|null;entry_group?:string|null;group_name?:string|null};
+export type InviteTarget={inviteId:string}|{newName:string};
 export type Invite={id:string;name:string;members:InviteGuest[]};
 export type InviteSummary={
   invites:Invite[];emptyInvites:Invite[];unassigned:InviteGuest[];duplicated:InviteGuest[];
@@ -36,3 +37,10 @@ export function summarizeInvites(guests:InviteGuest[],groups:GuestInternalGroup[
     totals:{people:guests.length,adults:count('adult'),children:count('child'),babies:count('baby'),staff:count('staff'),unclassified:count(null)},
   };
 }
+
+/** Sugere um nome para um convite novo; quem escolhe pode sempre mudá-lo. */
+export function suggestInviteName(people:InviteGuest[]){
+  if(!people.length)return '';
+  return people.length===1?people[0].name:`Família ${people[0].name}`;
+}
+export function sameInviteName(a:string,b:string){return a.trim().toLocaleLowerCase('pt-PT')===b.trim().toLocaleLowerCase('pt-PT')}

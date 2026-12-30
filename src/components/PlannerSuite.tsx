@@ -9,7 +9,7 @@ import {
   type PlannerDecision, type PlannerDocument, type PlannerMeeting, type PlannerPayment, type PlannerScheduleItem, type GuestInternalGroup, type GuestInternalGroupMember
 } from '../api';
 import InvitePanel from './InvitePanel';
-import { findInviteRoot } from '../lib/invites';
+import { findInviteRoot, INVITE_ROOT_NAME, sameInviteName, type InviteTarget } from '../lib/invites';
 
 type Mode='planning'|'guests'|'tables';
 type Props={weddingId:string;mode:Mode};
@@ -75,6 +75,19 @@ export default function PlannerSuite({weddingId,mode}:Props){
 
   async function refreshGuests(){setGuests(await getManagedGuests(weddingId) as any[]);setStats(await getPlannerGuestStats(weddingId));setGroupMembers(await getGuestInternalGroupMembers(weddingId))}
   async function refreshGroups(){setInternalGroups(await getGuestInternalGroups(weddingId));setGroupMembers(await getGuestInternalGroupMembers(weddingId))}
+  async function assignInvite(guestIds:number[],target:InviteTarget){
+    try{
+      let inviteId:string;
+      if('inviteId' in target)inviteId=target.inviteId;
+      else{
+        // Um convite vazio com este nome sobra quando uma gravação falhou a meio: reutiliza-o.
+        const empty=internalGroups.find(g=>g.parent_id&&g.parent_id===inviteRootId&&sameInviteName(g.name,target.newName)&&!groupMembers.some(m=>m.group_id===g.id));
+        const rootId=inviteRootId??(await createGuestInternalGroup(weddingId,INVITE_ROOT_NAME,null)).id;
+        inviteId=empty?.id??(await createGuestInternalGroup(weddingId,target.newName,rootId)).id;
+      }
+      for(const id of guestIds)await setGuestInvite(weddingId,id,inviteId,inviteIds);
+    }finally{await refreshGroups()}
+  }
   async function chooseTable(id:number){
     setSelectedTable(id);
     try{setSuggestions(await getTableSuggestions(id,10))}catch{setSuggestions([])}
@@ -88,7 +101,7 @@ export default function PlannerSuite({weddingId,mode}:Props){
       <div><span>Total</span><strong>{stats.total}</strong></div><div><span>Confirmados</span><strong>{stats.accepted}</strong></div>
       <div><span>Pendentes</span><strong>{stats.pending}</strong></div><div><span>Recusados</span><strong>{stats.declined}</strong></div>
     </div>
-    <InvitePanel guests={guests} groups={internalGroups} members={groupMembers}/>
+    <InvitePanel guests={guests} groups={internalGroups} members={groupMembers} onAssign={assignInvite} onPaxChange={async(id,pax)=>{await updateManagedGuest(id,{pax_type:pax});await refreshGuests()}}/>
     <div className="guest-classification-toolbar">
       <div><Tags size={16}/><div><strong>Classificação interna</strong><small>Privada. Serve para organização e sugestões de mesas; nunca aparece aos convidados.</small></div></div>
       <button onClick={()=>setManageGroups(v=>!v)}>{manageGroups?'Fechar':'Gerir classificações'} {manageGroups?<ChevronUp size={14}/>:<ChevronDown size={14}/>}</button>
